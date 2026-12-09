@@ -10,6 +10,9 @@ const ymd = d => { const z = n => String(n).padStart(2, "0"); return d.getFullYe
 const today = () => ymd(new Date());
 const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
 const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const COURSES = { en: { name: "English", flag: "🇬🇧", sub: "Vocabulaire & prononciation" }, ko: { name: "Coréen", flag: "🇰🇷", sub: "Débutant : lire, comprendre, parler" } };
+const COURSE = (() => { try { const c = localStorage.getItem("fluent.course"); return COURSES[c] ? c : "en"; } catch (e) { return "en"; } })();
+const LANG = COURSE === "ko" ? "ko" : "en";
 
 /* ---------- icônes ---------- */
 const I = {
@@ -21,6 +24,7 @@ const I = {
   dumb: '<svg class="icon" viewBox="0 0 24 24"><path d="M3 12h18M6 8v8M3.5 10v4M18 8v8M20.5 10v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   book: '<svg class="icon" viewBox="0 0 24 24"><path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 17a3 3 0 013-3h10" fill="none" stroke="currentColor" stroke-width="2"/></svg>',
   chart: '<svg class="icon" viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  menu: '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>',
   flame: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 2c1 4 5 6 5 11a5 5 0 01-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z" fill="currentColor"/></svg>',
 };
 const spk = (t, slow) => `<button class="iconbtn" data-say="${enc(t)}"${slow ? ' data-slow="1"' : ""} aria-label="Écouter">${I.spk}</button>`;
@@ -32,9 +36,9 @@ const modName = id => (MODS.find(m => m.id === id) || {}).name || "";
 const core = w => w.replace(/^(to|a|an|the) /i, "").replace(/\s*\(.*\)$/, "");
 
 /* ---------- état ---------- */
-const KEY = "fluent.v1";
+const KEY = COURSE === "ko" ? "fluent.ko.v1" : "fluent.v1";
 function defaults() {
-  return { srs: {}, days: {}, pron: {}, talks: 0, settings: { voice: "", rate: 0.95, newPerDay: 6, modules: MODS.map(m => m.id) } };
+  return { srs: {}, days: {}, pron: {}, talks: 0, settings: { voice: "", rate: COURSE === "ko" ? 0.85 : 0.95, newPerDay: 6, rom: true, modules: MODS.map(m => m.id) } };
 }
 let S;
 try { S = Object.assign(defaults(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { S = defaults(); }
@@ -59,20 +63,21 @@ function pronStat(k, ok) { const p = (S.pron[k] = S.pron[k] || { n: 0, ok: 0 });
 
 /* ---------- voix ---------- */
 let VOICES = [];
-function loadVoices() { if ("speechSynthesis" in window) VOICES = speechSynthesis.getVoices().filter(v => /^en[-_]/i.test(v.lang)); }
+function loadVoices() { if ("speechSynthesis" in window) VOICES = speechSynthesis.getVoices().filter(v => new RegExp("^" + LANG + "[-_]", "i").test(v.lang)); }
 if ("speechSynthesis" in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
 function voice() {
   if (S.settings.voice) { const v = VOICES.find(x => x.voiceURI === S.settings.voice); if (v) return v; }
-  const us = VOICES.filter(v => /en[-_]US/i.test(v.lang));
-  const rank = v => (/premium|enhanced|natural/i.test(v.name) ? 0 : 1) + (/samantha|ava|allison|google us|zoe|evan|nathan/i.test(v.name) ? 0 : 1);
-  return us.sort((a, b) => rank(a) - rank(b))[0] || VOICES[0] || null;
+  const main = LANG === "ko" ? VOICES : VOICES.filter(v => /en[-_]US/i.test(v.lang));
+  const fav = LANG === "ko" ? /yuna|sora|minsu|google/i : /samantha|ava|allison|google us|zoe|evan|nathan/i;
+  const rank = v => (/premium|enhanced|natural/i.test(v.name) ? 0 : 1) + (fav.test(v.name) ? 0 : 1);
+  return main.sort((a, b) => rank(a) - rank(b))[0] || VOICES[0] || null;
 }
 function say(text, slow) {
   if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   const v = voice();
-  if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-US";
+  if (v) { u.voice = v; u.lang = v.lang; } else u.lang = LANG === "ko" ? "ko-KR" : "en-US";
   u.rate = S.settings.rate * (slow ? 0.6 : 1);
   speechSynthesis.speak(u);
 }
@@ -117,7 +122,7 @@ async function toggleRec(block, btn, onStop) {
   }
 }
 const NUM = { 0: "zero", 1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten", 12: "twelve", 20: "twenty" };
-const toks = s => s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean).map(w => NUM[w] || w.replace(/'/g, ""));
+const toks = s => LANG === "ko" ? s.replace(/[^가-힣a-z0-9]/gi, "").split("") : s.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter(Boolean).map(w => NUM[w] || w.replace(/'/g, ""));
 function matchWords(target, heard) {
   const a = toks(target), b = toks(heard);
   const L = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -135,7 +140,7 @@ function testSpeech(block, btn) {
   const target = decodeURIComponent(block.dataset.target);
   if (!SR) { out.innerHTML = '<span class="muted">La reconnaissance vocale n\'est pas dispo ici. Enregistre-toi et compare avec le modèle.</span>'; return; }
   const r = new SR();
-  r.lang = "en-US"; r.interimResults = false; r.maxAlternatives = 5; r.continuous = false;
+  r.lang = LANG === "ko" ? "ko-KR" : "en-US"; r.interimResults = false; r.maxAlternatives = 5; r.continuous = false;
   const label = btn.innerHTML;
   btn.innerHTML = I.ear + " Je t'écoute…"; btn.classList.add("rec");
   speechSynthesis && speechSynthesis.cancel();
@@ -147,7 +152,7 @@ function testSpeech(block, btn) {
     alts.forEach(t => { const m = matchWords(target, t); if (!best || m.score > best.score) { best = m; heard = t; } });
     const pct = Math.round(best.score * 100);
     const verdict = pct >= 90 ? "Excellent !" : pct >= 65 ? "Pas mal. Retravaille les mots en rouge." : "Encore une fois, plus lentement.";
-    out.innerHTML = `<b>${pct}%</b> · ${verdict}<div style="margin-top:6px">${best.words.map((w, i) => `<span class="${best.hit[i] ? "w-ok" : "w-bad"}">${esc(w)}</span>`).join(" ")}</div><div class="hint">Entendu : « ${esc(heard)} »</div>`;
+    out.innerHTML = `<b>${pct}%</b> · ${verdict}<div style="margin-top:6px">${best.words.map((w, i) => `<span class="${best.hit[i] ? "w-ok" : "w-bad"}">${esc(w)}</span>`).join(LANG === "ko" ? "" : " ")}</div><div class="hint">Entendu : « ${esc(heard)} »</div>`;
     pronStat("speak", pct >= 65);
   };
   r.onerror = e => { out.innerHTML = `<span class="muted">${e.error === "not-allowed" ? "Micro refusé. Autorise-le dans les réglages." : e.error === "no-speech" ? "Je n'ai rien entendu, réessaie." : "Reconnaissance indisponible (" + esc(e.error) + "). Utilise l'enregistrement."}</span>`; };
@@ -511,7 +516,28 @@ function renderTabs() {
   $("#tabs").innerHTML = TABS.map(([k, l, ic]) => `<button data-tab="${k}" class="${TAB === k ? "on" : ""}">${ic}${l}</button>`).join("");
   $("#tabs").querySelectorAll("button").forEach(b => b.onclick = () => { TAB = b.dataset.tab; window.scrollTo(0, 0); render(); });
 }
-function render() { renderTabs(); V[TAB]($("#app")); }
+function render() { renderTop(); renderTabs(); V[TAB]($("#app")); }
+function renderTop() {
+  const c = COURSES[COURSE];
+  $("#top").innerHTML = `<button id="burger" class="iconbtn" aria-label="Menu">${I.menu}</button><button class="course" id="coursebtn">${c.flag} ${esc(c.name)} <span class="muted">▾</span></button>`;
+  $("#burger").onclick = $("#coursebtn").onclick = openDrawer;
+}
+function openDrawer() {
+  const d = $("#drawer");
+  d.innerHTML = `<div class="scrim"></div><aside>
+    <div class="dt">Fluent</div><div class="hint" style="margin:0 0 18px">Choisis ton cours</div>
+    ${Object.entries(COURSES).map(([k, c]) => `<button class="course-opt ${k === COURSE ? "on" : ""}" data-c="${k}"><span class="flag">${c.flag}</span><span class="grow"><b>${esc(c.name)}</b><span class="hint" style="display:block;margin:2px 0 0">${esc(c.sub)}</span></span>${k === COURSE ? '<span style="color:var(--accent);font-weight:800">✓</span>' : ""}</button>`).join("")}
+    <p class="hint" style="margin-top:18px">Chaque cours garde sa propre progression, sa série et ses réglages.</p></aside>`;
+  requestAnimationFrame(() => d.classList.add("on"));
+  const close = () => d.classList.remove("on");
+  $(".scrim", d).onclick = close;
+  d.querySelectorAll("[data-c]").forEach(b => b.onclick = () => {
+    if (b.dataset.c === COURSE) return close();
+    try { localStorage.setItem("fluent.course", b.dataset.c); } catch (e) {}
+    speechSynthesis && speechSynthesis.cancel();
+    location.reload();
+  });
+}
 const V = {};
 const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
 const learned = () => Object.keys(S.srs).length;
@@ -606,6 +632,9 @@ V.lex = el => {
   draw();
 };
 
+let unitList = () => MODS.map(m => ({ name: m.name, ids: m.items.map(it => m.id + ":" + slug(it[0])) }));
+let pronRows = () => [["pair", "Paires minimales"], ["stress", "Accent tonique"], ["ed", "Terminaisons -ED"], ["speak", "Tests au micro (≥ 65%)"]];
+let SAMPLE = ["Hi! This is the voice you'll practice with.", "Let's work on your English.", "She took over down the stretch and sealed the win."];
 V.stats = el => {
   const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
   const max = Math.max(30, ...days.map(d => (S.days[ymd(d)] || {}).xp || 0));
@@ -619,36 +648,34 @@ V.stats = el => {
     </div>
     <div class="week">${days.map(d => { const x = (S.days[ymd(d)] || {}).xp || 0; return `<div><i style="height:${x / max * 70}px"></i>${d.toLocaleDateString("fr-FR", { weekday: "narrow" })}</div>`; }).join("")}</div>
     <div class="hint center">${totalXP} XP au total · ${S.talks || 0} prises de parole</div></div>
-    <h2>Modules</h2><div class="card">${MODS.map(m => {
-      const ids = m.items.map(it => m.id + ":" + slug(it[0]));
+    <h2>${COURSE === "ko" ? "Leçons" : "Modules"}</h2><div class="card">${unitList().map(u => {
+      const ids = u.ids;
       const l = ids.filter(i => S.srs[i]).length, ms = ids.filter(i => S.srs[i] && S.srs[i].b >= 4).length;
-      return `<div style="margin-bottom:12px"><div class="row"><span class="grow">${esc(m.name)}</span><span class="muted" style="font-size:14px">${ms} maîtrisés · ${l}/${ids.length}</span></div><div class="bar"><i style="width:${l / ids.length * 100}%"></i></div></div>`;
+      return `<div style="margin-bottom:12px"><div class="row"><span class="grow">${esc(u.name)}</span><span class="muted" style="font-size:14px">${ms} maîtrisés · ${l}/${ids.length}</span></div><div class="bar"><i style="width:${l / ids.length * 100}%"></i></div></div>`;
     }).join("")}<div class="hint">Un mot est « maîtrisé » après 4 bonnes réponses espacées dans le temps.</div></div>
-    <h2>Prononciation (taux de réussite)</h2><div class="card list">
-      <div class="item"><span class="grow">Paires minimales</span><b>${pr("pair")}</b></div>
-      <div class="item"><span class="grow">Accent tonique</span><b>${pr("stress")}</b></div>
-      <div class="item"><span class="grow">Terminaisons -ED</span><b>${pr("ed")}</b></div>
-      <div class="item"><span class="grow">Tests au micro (≥ 65%)</span><b>${pr("speak")}</b></div>
+    <h2>${COURSE === "ko" ? "Réussite par exercice" : "Prononciation (taux de réussite)"}</h2><div class="card list">
+      ${pronRows().map(([k, l]) => `<div class="item"><span class="grow">${l}</span><b>${pr(k)}</b></div>`).join("")}
     </div>
     <h2>Réglages</h2><div class="card">
       <div class="set"><span>Voix</span><select id="voice"><option value="">Automatique</option>${VOICES.map(v => `<option value="${esc(v.voiceURI)}" ${S.settings.voice === v.voiceURI ? "selected" : ""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("")}</select></div>
       <div class="set"><span>Vitesse de la voix</span><input id="rate" type="range" min="0.6" max="1.2" step="0.05" value="${S.settings.rate}"></div>
       <div class="set"><span>Nouveaux mots par séance</span><select id="npd">${[3, 6, 10, 15].map(n => `<option ${S.settings.newPerDay === n ? "selected" : ""}>${n}</option>`).join("")}</select></div>
-      <div style="padding:12px 0 4px">Modules dans la séance du jour</div>
-      ${MODS.map(m => `<label class="set"><span>${esc(m.name)}</span><input type="checkbox" class="toggle" data-mod="${m.id}" ${S.settings.modules.includes(m.id) ? "checked" : ""}></label>`).join("")}
+      ${COURSE === "ko" ? `<label class="set"><span>Afficher la romanisation</span><input type="checkbox" class="toggle" id="rom" ${S.settings.rom ? "checked" : ""}></label>` : `<div style="padding:12px 0 4px">Modules dans la séance du jour</div>
+      ${MODS.map(m => `<label class="set"><span>${esc(m.name)}</span><input type="checkbox" class="toggle" data-mod="${m.id}" ${S.settings.modules.includes(m.id) ? "checked" : ""}></label>`).join("")}`}
       <div class="row" style="margin-top:14px"><button class="btn small" id="testv">${I.spk} Tester la voix</button><button class="btn small" id="exp">Sauvegarder</button><button class="btn small" id="imp">Restaurer</button></div>
       <div class="hint">Ta progression est stockée sur ce téléphone. « Sauvegarder » copie un code à garder dans tes notes, « Restaurer » le recharge.</div>
     </div>
     <p class="hint center" style="margin-top:20px">Fluent · fait par Claude pour toi</p>`;
-  $("#voice").onchange = e => { S.settings.voice = e.target.value; save(); say("Hi! This is the voice you'll practice with."); };
-  $("#rate").onchange = e => { S.settings.rate = +e.target.value; save(); say("Let's work on your English."); };
+  $("#voice").onchange = e => { S.settings.voice = e.target.value; save(); say(SAMPLE[0]); };
+  $("#rate").onchange = e => { S.settings.rate = +e.target.value; save(); say(SAMPLE[1]); };
+  if ($("#rom")) $("#rom").onchange = e => { S.settings.rom = e.target.checked; save(); };
   $("#npd").onchange = e => { S.settings.newPerDay = +e.target.value; save(); };
   el.querySelectorAll("[data-mod]").forEach(c => c.onchange = () => {
     const on = [...el.querySelectorAll("[data-mod]:checked")].map(x => x.dataset.mod);
     if (!on.length) { c.checked = true; return; }
     S.settings.modules = on; save();
   });
-  $("#testv").onclick = () => say("She took over down the stretch and sealed the win.");
+  $("#testv").onclick = () => say(SAMPLE[2]);
   $("#exp").onclick = async () => {
     const code = btoa(unescape(encodeURIComponent(JSON.stringify(S))));
     try { await navigator.clipboard.writeText(code); alert("Code copié. Colle-le dans tes notes pour le garder."); }
@@ -663,6 +690,9 @@ V.stats = el => {
 };
 
 /* ---------- démarrage ---------- */
-render();
+function boot() {
+  if (COURSE === "ko" && window.initKorean) initKorean();
+  render();
+}
 if ("speechSynthesis" in window) setTimeout(() => { loadVoices(); if (TAB === "stats") render(); }, 800);
 if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
